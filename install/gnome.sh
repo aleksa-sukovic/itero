@@ -26,6 +26,7 @@ GNOME_GTK_FLATPAKS=(
     "com.mattjakeman.ExtensionManager"
     "io.dbeaver.DBeaverCommunity"
     "io.gitlab.news_flash.NewsFlash"
+    "md.obsidian.Obsidian"
 )
 
 GNOME_XWAYLAND_FLATPAKS=(
