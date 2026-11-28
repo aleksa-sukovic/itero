@@ -27,6 +27,7 @@ GNOME_GTK_FLATPAKS=(
     "io.dbeaver.DBeaverCommunity"
     "io.gitlab.news_flash.NewsFlash"
     "md.obsidian.Obsidian"
+    "org.zotero.Zotero"
 )
 
 GNOME_XWAYLAND_FLATPAKS=(
