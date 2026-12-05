@@ -49,4 +49,5 @@ if is_linux; then
     flatpak_install io.gitlab.news_flash.NewsFlash
     flatpak_install io.dbeaver.DBeaverCommunity
     flatpak_install com.mattjakeman.ExtensionManager
+    flatpak_install com.bambulab.BambuStudio
 fi
