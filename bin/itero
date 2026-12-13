@@ -133,7 +133,7 @@ fi
 accent_name="$(map_accent_to_palette "$(get_accent_color)")"
 
 # Compile theme and config templates from the canonical palette
-compile_theme_templates "$ITERO_PATH/themes/$current" "$accent_name" "$ITERO_CONFIG"
+compile_theme_templates "$ITERO_PATH/themes/$current" "$accent_name" "$ITERO_CONFIG" || exit 1
 
 cursor_theme="$(get_cursor_theme "$ITERO_PATH/themes/$current")"
 export accent_name cursor_theme

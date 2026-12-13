@@ -119,7 +119,7 @@ if [[ -f "$dconf_file" ]]; then
 fi
 
 # Recompile templates now that GNOME settings are available
-compile_theme_templates "$ITERO_PATH/themes/$current" "$accent_name" "$ITERO_CONFIG"
+compile_theme_templates "$ITERO_PATH/themes/$current" "$accent_name" "$ITERO_CONFIG" || return 1
 
 # Apply GTK styles
 local gtk_css="$ITERO_CONFIG/gnome/gtk.css"

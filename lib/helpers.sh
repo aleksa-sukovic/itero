@@ -355,60 +355,54 @@ get_theme_mode() {
 }
 
 # Compile theme-specific templates from a canonical palette file.
-compile_theme_templates() {
+compile_theme_templates() (
     local theme_dir="$1"
     local accent_name="$2"
-    local accent_name_capitalized="$(echo "${accent_name:0:1}" | tr '[:lower:]' '[:upper:]')${accent_name:1}"
     local config_dir="${3:-}"
+    local palette_file="$theme_dir/palette.toml"
     local vicinae_file="$theme_dir/vicinae.conf"
 
-    local palette_file="$theme_dir/palette.toml"
     [[ -f "$palette_file" ]] || { echo "No palette file: $palette_file" >&2; return 1; }
     get_theme_mode "$palette_file" >/dev/null || return 1
-
-    local background_hex
-    background_hex="$(resolve_palette_color "$palette_file" "background")"
-    [[ -n "$background_hex" ]] || { echo "No background color in $palette_file" >&2; return 1; }
+    [[ -n "$(resolve_palette_color "$palette_file" "background")" ]] || {
+        echo "No background color in $palette_file" >&2
+        return 1
+    }
 
     local accent_hex
     accent_hex="$(resolve_accent_hex "$palette_file" "$accent_name")"
     [[ -n "$accent_hex" ]] || { echo "No accent '${accent_name}' in $palette_file" >&2; return 1; }
 
-    local accent_rgb
-    accent_rgb="$(hex_to_rgb "$accent_hex")"
-
-    local accent_dark_rgb
-    accent_dark_rgb="$(hex_to_rgb "$(darken_hex "$accent_hex" 65)")"
-
-    local corner_radius=0
+    local corner_radius="0"
     if is_linux && command_exists gsettings; then
-        local gnome_corner_radius
-        if gnome_corner_radius="$(gsettings get \
-            org.gnome.shell.extensions.itero-wm corner-radius 2>/dev/null)"; then
-            corner_radius="${gnome_corner_radius#uint32 }"
-        fi
+        corner_radius="$(gsettings get org.gnome.shell.extensions.itero-wm corner-radius 2>/dev/null)" || corner_radius="0"
+        corner_radius="${corner_radius#uint32 }"
     fi
 
+    local accent_name_capitalized="$(echo "${accent_name:0:1}" | tr '[:lower:]' '[:upper:]')${accent_name:1}"
     local vars_file
-    vars_file="$(mktemp)"
-    grep -vE '^[[:space:]]*accent[[:space:]]*=' "$palette_file" > "$vars_file"
-    {
-        echo "accent = \"#${accent_hex}\""
-        echo "accent_name = \"$accent_name\""
-        echo "accent_rgb = \"$accent_rgb\""
-        echo "accent_dark_rgb = \"$accent_dark_rgb\""
-        echo "accent_name_capitalized = \"$accent_name_capitalized\""
-        echo "corner_radius = \"$corner_radius\""
-    } >> "$vars_file"
-    [[ -f "$vicinae_file" ]] && cat "$vicinae_file" >> "$vars_file"
+    vars_file="$(mktemp)" || return 1
+    trap 'rm -f "$vars_file"' EXIT
+    sed '/^[[:space:]]*accent[[:space:]]*=/d' "$palette_file" > "$vars_file" || return 1
+    printf '%s\n' \
+        "accent = \"#${accent_hex}\"" \
+        "accent_name = \"$accent_name\"" \
+        "accent_rgb = \"$(hex_to_rgb "$accent_hex")\"" \
+        "accent_dark_rgb = \"$(hex_to_rgb "$(darken_hex "$accent_hex" 65)")\"" \
+        "accent_name_capitalized = \"$accent_name_capitalized\"" \
+        "corner_radius = \"$corner_radius\"" >> "$vars_file" || return 1
+    if [[ -f "$vicinae_file" ]]; then
+        cat "$vicinae_file" >> "$vars_file" || return 1
+    fi
 
-    compile_templates "$vars_file" "$theme_dir"
-    [[ -n "$config_dir" ]] && compile_templates "$vars_file" "$config_dir"
-    rm -f "$vars_file"
-}
+    compile_templates "$vars_file" "$theme_dir" || return 1
+    if [[ -n "$config_dir" ]]; then
+        compile_templates "$vars_file" "$config_dir" || return 1
+    fi
+)
 
 # Compile .tpl templates by substituting {{ key }} from a variables file and {{ $VAR }} from shell env.
-compile_templates() {
+compile_templates() (
     local variables_file="$1"
     local search_dir="$2"
 
@@ -418,7 +412,7 @@ compile_templates() {
     fi
 
     # Build sed expression from key = "value" pairs
-    local sed_args=()
+    local sed_args=(-e "")
     while IFS='=' read -r key value; do
         key=$(echo "$key" | xargs)
         [[ -z "$key" || "$key" == \#* ]] && continue
@@ -435,22 +429,29 @@ compile_templates() {
     local shell_var_pattern='{{ \$[A-Za-z_][A-Za-z_0-9]* }}'
     local strip_pattern='s/{{ \$//;s/ }}//'
 
-    # Process each .tpl.* file by stripping .tpl from filename for output
+    local temp_file=""
+    trap '[[ -z "$temp_file" ]] || rm -f "$temp_file"' EXIT
+
     while IFS= read -r -d '' tpl; do
         local output="${tpl/.tpl/}"
 
-        case "$tpl" in
-            *.tpl.local)
-                # Machine-local files are only seeded once; afterwards they are user-owned
-                if [ -L "$output" ] && [ ! -e "$output" ]; then
-                    output="$(readlink "$output")"
-                elif [ -e "$output" ]; then
-                    continue
-                fi
-                ;;
-        esac
+        if [[ "$tpl" == *.tpl.local ]]; then
+            # Machine-local files are only seeded once
+            [[ -e "$output" ]] && continue
+            if [[ -L "$output" ]]; then
+                local target
+                target="$(readlink "$output")" || return 1
+                [[ "$target" == /* ]] || target="$(dirname "$output")/$target"
+                output="$target"
+            fi
+        fi
 
-        sed "${sed_args[@]}" "$tpl" > "$output"
+        # Render beside the destination so readers always see a complete config
+        temp_file="$(mktemp "${output}.tmp.XXXXXX")" || return 1
+        if [[ -f "$output" ]]; then
+            cp -p "$output" "$temp_file" || return 1
+        fi
+        sed "${sed_args[@]}" "$tpl" > "$temp_file" || return 1
 
         # Expand {{ $VAR }} placeholders with shell variable values
         local shell_sed_args=()
@@ -458,17 +459,25 @@ compile_templates() {
             [[ -z "$var" ]] && continue
             local val="${!var}"
             [[ -n "$val" ]] && shell_sed_args+=(-e "s|{{ \$$var }}|${val}|g")
-        done < <(grep -o "$shell_var_pattern" "$output" 2>/dev/null \
+        done < <(grep -o "$shell_var_pattern" "$temp_file" \
                  | sed "$strip_pattern" | sort -u)
         if [[ ${#shell_sed_args[@]} -gt 0 ]]; then
             if is_macos; then
-                sed -i '' "${shell_sed_args[@]}" "$output" || return 1
+                sed -i '' "${shell_sed_args[@]}" "$temp_file" || return 1
             else
-                sed -i "${shell_sed_args[@]}" "$output" || return 1
+                sed -i "${shell_sed_args[@]}" "$temp_file" || return 1
             fi
         fi
+
+        if [[ "$tpl" == *.tpl.local ]]; then
+            ln "$temp_file" "$output" 2>/dev/null || [[ -f "$output" ]] || return 1
+            rm -f "$temp_file" || return 1
+        else
+            mv -f "$temp_file" "$output" || return 1
+        fi
+        temp_file=""
     done < <(find "$search_dir" -name '*.tpl.*' -print0)
-}
+)
 
 # Enable a COPR repo, if not already enabled.
 dnf_enable_copr_repo() {
