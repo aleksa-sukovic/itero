@@ -14,7 +14,7 @@ On first run, Itero creates an `.env` file from `.env.example` and prompts for m
 ```bash
 ITC=common,nvidia,keychron,wezterm,starship,fonts,shell itero
 ITC=mise,nvim,tmux,ngrok,yazi,lazygit,github,docker,lazydocker,k9s,vagrant itero
-ITC=apps,bruno,chatgpt,vscode,fastfetch,btop,vicinae,voxtype,codex,pi,herdr,flameshot itero
+ITC=apps,bruno,chatgpt,vscode,fastfetch,btop,vicinae,voxtype,codex,pi,herdr,orchestrator,flameshot itero
 ITC=snapshots,syncthing,rclone itero
 ITC=theme,gnome,gdm itero
 ```
